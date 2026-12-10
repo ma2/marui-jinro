@@ -1,0 +1,5 @@
+# ローカル開発用の秘密情報。このファイルを .dev.vars にコピーして値を入れる。
+# .dev.vars は .gitignore 済み。本番では `npx wrangler secret put ANTHROPIC_API_KEY` を使う。
+ANTHROPIC_API_KEY=
+# 1 にすると Claude を呼ばずに決まった回答を返す（API キーなしで動作確認できる）
+FAKE_AI=1
