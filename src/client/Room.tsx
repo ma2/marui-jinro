@@ -289,7 +289,7 @@ function AskForm(props: { send: Send; disabled: boolean }) {
           onChange={(e) => setCondition(e.target.value)}
           required
         />
-        <span>なもので "</span>
+        <span>もので「</span>
         <input
           className="initial-input"
           placeholder="ち"
@@ -298,7 +298,7 @@ function AskForm(props: { send: Send; disabled: boolean }) {
           onChange={(e) => setInitial(e.target.value)}
           required
         />
-        <span>"</span>
+        <span>」</span>
       </div>
       <button className="primary" disabled={props.disabled || !condition.trim() || !initial.trim()}>出題する</button>
     </form>
