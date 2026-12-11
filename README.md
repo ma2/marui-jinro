@@ -33,9 +33,32 @@ npm run typecheck
 
 ## デプロイ
 
+GitHub Actions（`.github/workflows/ci.yml`）で自動デプロイする。
+
+| ブランチ | テスト | デプロイ先 |
+|---|---|---|
+| `dev` に push | typecheck / test / build | development（Worker `marui-jinro-development`） |
+| `main` に push（`dev` をマージ） | 同上 | production（Worker `marui-jinro`） |
+| `dev` / `main` 宛ての PR | 同上 | なし |
+
+テストが失敗したらデプロイしない。
+
+### 初回設定
+
+1. Cloudflare で API トークンを作る（テンプレート「Edit Cloudflare Workers」）。
+2. GitHub リポジトリの Settings → Environments で `development` と `production` を作り、それぞれに Secrets `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を登録する（リポジトリ全体の Secrets でもよい）。
+3. Worker ごとに Claude の API キーを登録する。
+
+   ```sh
+   npx wrangler secret put ANTHROPIC_API_KEY --env development   # development
+   npx wrangler secret put ANTHROPIC_API_KEY                     # production
+   ```
+
+### 手元からデプロイする場合
+
 ```sh
-npx wrangler secret put ANTHROPIC_API_KEY
-npm run deploy
+npm run deploy:dev   # development
+npm run deploy       # production
 ```
 
-使うモデルは `wrangler.jsonc` の `vars.CLAUDE_MODEL` で変えられる。
+使うモデルは `wrangler.jsonc` の `vars.CLAUDE_MODEL`（development は `env.development.vars`）で変えられる。

@@ -10,7 +10,8 @@ Multiplayer browser party game 「丸いもので人狼」. `spec.md` (Japanese)
 - `npm run dev` — Vite on :5173, proxies `/api` (incl. WebSocket) to :8787. Run both for local dev.
 - `npm test` — vitest; `npx vitest run src/worker/game.test.ts -t "<name>"` for a single test.
 - `npm run typecheck` — two tsconfigs: `tsconfig.json` (client, DOM) and `tsconfig.worker.json` (worker, `@cloudflare/workers-types`). `src/shared` is checked by both, so it must not use DOM- or Workers-only APIs.
-- `npm run deploy` — builds client to `dist/client` then `wrangler deploy`.
+- `npm run deploy` / `npm run deploy:dev` — build client to `dist/client`, then `wrangler deploy` (production, Worker `marui-jinro`) / `--env development` (Worker `marui-jinro-development`). Normally CI does this: `.github/workflows/ci.yml` tests every push/PR and deploys `dev` → development, `main` → production. Work on `dev`; merge `dev` into `main` to release.
+- `wrangler.jsonc` `env.development` must repeat `durable_objects` and `vars` (not inherited); `migrations` are inherited.
 
 ## Architecture
 

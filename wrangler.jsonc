@@ -20,5 +20,21 @@
   "vars": {
     "CLAUDE_MODEL": "claude-opus-5-5"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // トップレベル = production（Worker 名 marui-jinro）。
+  // development は `--env development` で Worker 名 marui-jinro-development として別に動く。
+  // durable_objects と vars は環境に引き継がれないので、ここでも書く（migrations は引き継がれる）。
+  "env": {
+    "development": {
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOM", "class_name": "Room" },
+          { "name": "RATE_LIMITER", "class_name": "RateLimiter" }
+        ]
+      },
+      "vars": {
+        "CLAUDE_MODEL": "claude-opus-5-5"
+      }
+    }
+  }
 }
