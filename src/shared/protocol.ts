@@ -38,6 +38,8 @@ export interface Settings {
   voteSeconds: number | null;
   nameDisplay: NameDisplay;
   werewolfScoring: WerewolfScoring;
+  /** 全員AIモード: 参加者は AI 5 人（うち 1 人が人狼）。人間は司会だけ */
+  allAi: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,7 +48,11 @@ export const DEFAULT_SETTINGS: Settings = {
   voteSeconds: null,
   nameDisplay: "afterVoting",
   werewolfScoring: "perVote",
+  allAi: false,
 };
+
+/** 全員AIモードの AI 参加者の人数 */
+export const ALL_AI_PLAYERS = 5;
 
 export type Phase = "lobby" | "answering" | "voting" | "result" | "final";
 export type AiStatus = "pending" | "ready" | "failed";
@@ -71,6 +77,8 @@ export interface PlayerView {
   name: string;
   genres: string[];
   score: number;
+  /** AI の参加者（全員AIモード） */
+  ai?: boolean;
   /** このラウンドに参加しているか（途中入室なら false） */
   inRound: boolean;
   submitted: boolean;
@@ -154,5 +162,5 @@ export type ServerMessage =
 export interface CreateRoomRequest { code: string; name: string }
 export interface JoinRoomRequest { name: string; genres: string[] }
 export interface SessionResponse { token: string }
-export interface RoomInfoResponse { name: string; players: number; full: boolean }
+export interface RoomInfoResponse { name: string; players: number; full: boolean; allAi: boolean }
 export interface ErrorResponse { error: string }

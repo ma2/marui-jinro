@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  ALL_AI_PLAYERS,
   CHAT_POPUP_MAX,
   CHAT_POPUP_MS,
   LIMITS,
@@ -237,14 +238,19 @@ function HostView(props: { view: RoomView; send: Send; offset: number }) {
         </>
       )}
 
-      {view.phase === "lobby" && (
+      {view.phase === "lobby" && !view.settings.allAi && (
         <p className="hint">
           参加者が {LIMITS.minPlayers} 人以上そろったら出題できます（いま {view.players.length} 人）。暗証番号 <strong>{view.room.code}</strong> を伝えてください。
         </p>
       )}
+      {view.phase === "lobby" && view.settings.allAi && (
+        <p className="hint">全員AIモードです。AI {view.players.length} 人が回答と投票をします。お題を出してください。</p>
+      )}
 
       {canAsk && <AskForm send={send} disabled={view.players.length < LIMITS.minPlayers} />}
-      {view.phase !== "answering" && view.phase !== "voting" && <SettingsForm settings={view.settings} send={send} />}
+      {view.phase !== "answering" && view.phase !== "voting" && (
+        <SettingsForm settings={view.settings} send={send} hasHumans={view.players.some((p) => !p.ai)} />
+      )}
       {view.phase !== "final" && (
         <button className="secondary" onClick={() => send({ type: "endGame" })}>ゲーム終了（最終結果を出す）</button>
       )}
@@ -305,7 +311,7 @@ function AskForm(props: { send: Send; disabled: boolean }) {
   );
 }
 
-function SettingsForm(props: { settings: Settings; send: Send }) {
+function SettingsForm(props: { settings: Settings; send: Send; hasHumans: boolean }) {
   const [s, setS] = useState(props.settings);
   useEffect(() => setS(props.settings), [props.settings]);
   const changed = JSON.stringify(s) !== JSON.stringify(props.settings);
@@ -371,6 +377,16 @@ function SettingsForm(props: { settings: Settings; send: Send }) {
             <option value="none">なし</option>
           </select>
         </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={s.allAi}
+            disabled={!s.allAi && props.hasHumans}
+            onChange={(e) => set("allAi", e.target.checked)}
+          />
+          全員AIモード（AI {ALL_AI_PLAYERS} 人が参加し、うち 1 人が人狼。人間は入室できない）
+        </label>
+        {!s.allAi && props.hasHumans && <p className="hint">人間の参加者がいる間は全員AIモードにできません。</p>}
         <button className="primary" disabled={!changed} onClick={() => props.send({ type: "settings", settings: s })}>
           設定を保存
         </button>
@@ -507,7 +523,10 @@ function PlayerList(props: { view: RoomView }) {
       <ul>
         {players.map((p) => (
           <li key={p.id} className={p.id === props.view.you.id ? "me" : ""}>
-            <span className="p-name">{p.name}</span>
+            <span className="p-name">
+              {p.name}
+              {p.ai && <span className="ai-badge">AI</span>}
+            </span>
             <span className="genres-inline">{p.genres.join("・")}</span>
             <span className="score">{p.score} 点</span>
           </li>

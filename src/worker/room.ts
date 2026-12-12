@@ -2,7 +2,9 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
+  ALL_AI_PLAYERS,
   DEFAULT_SETTINGS,
+  GENRES,
   LIMITS,
   type AiStatus,
   type ClientMessage,
@@ -17,12 +19,14 @@ import {
   type Settings,
 } from "../shared/protocol";
 import { cleanText, validGenres, validSettings } from "../shared/validate";
-import { generateWerewolfAnswer, type AiAnswer } from "./ai";
+import { chooseVotes, generateHumanAnswers, generateWerewolfAnswer, type AiAnswer, type Persona, type Voter } from "./ai";
 import { canVoteFor, markDuplicates, randomId, scoreRound, shuffle, type Entry } from "./game";
 import type { Env } from "./env";
 
 const IDLE_MS = 2 * 60 * 60 * 1000;
 const AI_ATTEMPTS = 3; // 初回 + 再試行 2 回
+/** 全員AIモードの AI 参加者の名前の候補 */
+const AI_NAMES = ["ハル", "ミナト", "ソラ", "ユイ", "レン", "アオイ", "カイ", "ミオ", "リク", "ナギ", "ツムギ", "コハル"];
 
 interface Player {
   id: string;
@@ -30,6 +34,8 @@ interface Player {
   name: string;
   genres: string[];
   score: number;
+  /** 全員AIモードの AI 参加者 */
+  ai?: boolean;
 }
 
 interface Round {
@@ -85,6 +91,8 @@ export class Room extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.s = (await ctx.storage.get<State>("state")) ?? null;
+      // 設定の項目が増えたときのため、保存済みの部屋にも既定値を補う
+      if (this.s) this.s.settings = { ...DEFAULT_SETTINGS, ...this.s.settings };
     });
   }
 
@@ -111,12 +119,19 @@ export class Room extends DurableObject<Env> {
 
   async info(): Promise<RoomInfoResponse | null> {
     if (!this.s) return null;
-    return { name: this.s.name, players: this.s.players.length, full: this.s.players.length >= LIMITS.maxPlayers };
+    const s = this.s;
+    return {
+      name: s.name,
+      players: s.players.length,
+      full: s.players.length >= LIMITS.maxPlayers,
+      allAi: s.settings.allAi,
+    };
   }
 
   async join(rawName: unknown, rawGenres: unknown): Promise<JoinResult> {
     const s = this.s;
     if (!s) return { ok: false, error: "部屋が見つかりません" };
+    if (s.settings.allAi) return { ok: false, error: "この部屋は全員AIモードのため入れません" };
     const name = cleanText(rawName, LIMITS.nameMax);
     if (!name) return { ok: false, error: `名前は 1〜${LIMITS.nameMax} 文字で入力してください` };
     const genres = validGenres(rawGenres);
@@ -284,6 +299,12 @@ export class Room extends DurableObject<Env> {
         if (s.phase === "answering" || s.phase === "voting") return "設定はラウンドとラウンドの間に変えてください";
         const settings = validSettings(msg.settings);
         if (!settings) return "設定の値が正しくありません";
+        if (settings.allAi && !s.settings.allAi) {
+          if (s.players.some((p) => !p.ai)) return "全員AIモードにするには、人間の参加者が退室している必要があります";
+          s.players.push(...makeAiPlayers());
+        } else if (!settings.allAi && s.settings.allAi) {
+          s.players = s.players.filter((p) => !p.ai);
+        }
         s.settings = settings;
         break;
       }
@@ -355,27 +376,59 @@ export class Room extends DurableObject<Env> {
     };
     s.round = round;
     s.phase = "answering";
-    this.ctx.waitUntil(this.runAi(round.no, condition, initial, wolf.genres));
+    const humans = s.settings.allAi
+      ? s.players.filter((p) => p.ai && p.id !== wolf.id).map((p) => ({ id: p.id, name: p.name, genres: p.genres }))
+      : [];
+    this.ctx.waitUntil(this.runAi(round.no, condition, initial, wolf.genres, humans));
   }
 
-  private async runAi(roundNo: number, condition: string, initial: string, genres: string[]): Promise<void> {
-    let answer: AiAnswer | null = null;
-    for (let i = 0; i < AI_ATTEMPTS && !answer; i++) {
+  /** AI の呼び出しを AI_ATTEMPTS 回まで試す。全部失敗したら null。 */
+  private async retry<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
+    for (let i = 0; i < AI_ATTEMPTS; i++) {
       try {
-        answer = await generateWerewolfAnswer(this.env, condition, initial, genres);
+        return await fn();
       } catch (err) {
-        console.error(`AI attempt ${i + 1} failed:`, err instanceof Error ? err.message : err);
+        console.error(`${label} attempt ${i + 1} failed:`, err instanceof Error ? err.message : err);
       }
     }
+    return null;
+  }
+
+  private notifyHost(message: string): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a?.role === "host") this.sendTo(ws, { type: "error", message });
+    }
+  }
+
+  private async runAi(
+    roundNo: number,
+    condition: string,
+    initial: string,
+    genres: string[],
+    humans: (Persona & { id: string })[],
+  ): Promise<void> {
+    // 人狼の回答と、全員AIモードなら人間役の回答を並行して作る
+    const [answer, humanAnswers] = await Promise.all([
+      this.retry("Werewolf answer", () => generateWerewolfAnswer(this.env, condition, initial, genres)),
+      humans.length > 0
+        ? this.retry("Human answers", () => generateHumanAnswers(this.env, condition, initial, humans))
+        : Promise.resolve([] as AiAnswer[]),
+    ]);
 
     const s = this.s;
     const r = s?.round;
     // 待っている間にラウンドが変わった（ゲーム終了・解散など）
     if (!s || !r || r.no !== roundNo || s.phase !== "answering") return;
 
-    if (answer) {
+    if (answer && humanAnswers) {
       r.aiStatus = "ready";
       r.aiAnswer = answer;
+      if (s.settings.allAi) {
+        // AI の人狼は AI の理由のまま提出し、人間役も全員提出する
+        r.werewolfSubmitted = true;
+        humans.forEach((h, i) => (r.answers[h.id] = humanAnswers[i]));
+      }
       if (r.closeWhenReady) this.closeAnswering();
       else this.maybeCloseAnswering();
     } else {
@@ -383,12 +436,7 @@ export class Room extends DurableObject<Env> {
       s.phase = r.prevPhase;
       s.round = null;
       s.roundNo -= 1;
-      for (const ws of this.ctx.getWebSockets()) {
-        const a = ws.deserializeAttachment() as Attachment | null;
-        if (a?.role === "host") {
-          this.sendTo(ws, { type: "error", message: "人狼の回答を作れなかったため、出題を取り消しました。もう一度出題してください" });
-        }
-      }
+      this.notifyHost("AI の回答を作れなかったため、出題を取り消しました。もう一度出題してください");
     }
     await this.commit();
   }
@@ -438,6 +486,39 @@ export class Room extends DurableObject<Env> {
     r.entries = shuffle(entries);
     r.voteDeadline = s.settings.voteSeconds === null ? null : Date.now() + s.settings.voteSeconds * 1000;
     s.phase = "voting";
+    if (s.settings.allAi) this.ctx.waitUntil(this.runAiVotes(r.no));
+  }
+
+  /** 全員AIモード: AI 参加者の投票を作って入れる。失敗したらランダムに入れる。 */
+  private async runAiVotes(roundNo: number): Promise<void> {
+    const s = this.s!;
+    const r = s.round!;
+    const entries = r.entries.map((e) => ({ ...e }));
+    const voters: (Voter & { id: string })[] = s.players
+      .filter((p) => p.ai && r.participantIds.includes(p.id))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        genres: p.genres,
+        allowed: entries.flatMap((e, i) => (canVoteFor(e, p.id) ? [i] : [])),
+      }))
+      .filter((v) => v.allowed.length > 0);
+    if (voters.length === 0) return;
+
+    const chosen = await this.retry("AI votes", () =>
+      chooseVotes(this.env, r.condition, r.initial, entries, voters),
+    );
+
+    const cur = this.s?.round;
+    if (!this.s || !cur || cur.no !== roundNo || this.s.phase !== "voting") return;
+    for (const v of voters) {
+      if (v.id in cur.votes) continue;
+      const idx = chosen?.get(v.name) ?? v.allowed[Math.floor(Math.random() * v.allowed.length)];
+      cur.votes[v.id] = entries[idx].entryId;
+    }
+    if (!chosen) this.notifyHost("AI の投票を作れなかったため、AI はランダムに投票しました");
+    this.maybeCloseVoting();
+    await this.commit();
   }
 
   private maybeCloseVoting(): void {
@@ -553,6 +634,7 @@ export class Room extends DurableObject<Env> {
         name: p.name,
         genres: p.genres,
         score: p.score,
+        ai: p.ai,
         inRound,
         submitted:
           s.phase === "answering" && inRound && !!r &&
@@ -638,4 +720,17 @@ export class Room extends DurableObject<Env> {
       round,
     };
   }
+}
+
+/** 全員AIモードの AI 参加者を作る。名前とジャンルはランダム。 */
+function makeAiPlayers(): Player[] {
+  const names = shuffle([...AI_NAMES]).slice(0, ALL_AI_PLAYERS);
+  return names.map((name) => ({
+    id: randomId(8),
+    token: randomId(), // 接続には使わないが、空にしない（空トークンでの接続を防ぐ）
+    name,
+    genres: shuffle([...GENRES]).slice(0, 3),
+    score: 0,
+    ai: true,
+  }));
 }

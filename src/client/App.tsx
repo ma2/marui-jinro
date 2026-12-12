@@ -128,6 +128,7 @@ function JoinRoom(props: { onDone: (s: Session) => void; onBack: () => void }) {
     e.preventDefault();
     run(async () => {
       const info = await api.roomInfo(code);
+      if (info.allAi) throw new Error("この部屋は全員AIモードのため入れません");
       if (info.full) throw new Error("部屋が満員です");
       setRoomName(info.name);
     });

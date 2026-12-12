@@ -32,11 +32,14 @@ export function validSettings(s: unknown): Settings | null {
   if (v.voteSeconds !== null && !intIn(v.voteSeconds, LIMITS.voteSecondsMin, LIMITS.voteSecondsMax)) return null;
   if (v.nameDisplay !== "afterVoting" && v.nameDisplay !== "always") return null;
   if (v.werewolfScoring !== "perVote" && v.werewolfScoring !== "flat" && v.werewolfScoring !== "none") return null;
+  // allAi を知らない古いクライアントからの設定は「オフ」として受け付ける
+  if (v.allAi !== undefined && typeof v.allAi !== "boolean") return null;
   return {
     answerSeconds: v.answerSeconds as number,
     closeWhenAllSubmitted: v.closeWhenAllSubmitted,
     voteSeconds: v.voteSeconds as number | null,
     nameDisplay: v.nameDisplay,
     werewolfScoring: v.werewolfScoring,
+    allAi: v.allAi === true,
   };
 }

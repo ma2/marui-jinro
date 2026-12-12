@@ -113,6 +113,7 @@ legend { padding: 0; margin-bottom: 0.5rem; }
 .wolf-tag { background: var(--wolf); color: #fff; }
 .top-tag { background: var(--good); color: #fff; }
 .genres-inline { color: var(--muted); font-size: 0.8rem; }
+.ai-badge { margin-left: 0.4em; padding: 0 0.4em; border-radius: 4px; background: var(--muted); color: #fff; font-size: 0.7rem; vertical-align: middle; }
 
 .score-table { width: 100%; border-collapse: collapse; }
 .score-table td { padding: 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
