@@ -3,7 +3,12 @@ import { GENRES, LIMITS } from "../shared/protocol";
 import { api, clearSession, loadSession, saveSession, type Session } from "./api";
 import { RoomScreen } from "./Room";
 
-type Screen = { kind: "top"; notice?: string } | { kind: "create" } | { kind: "join" } | { kind: "room"; session: Session };
+type Screen =
+  | { kind: "top"; notice?: string }
+  | { kind: "howto" }
+  | { kind: "create" }
+  | { kind: "join" }
+  | { kind: "room"; session: Session };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
@@ -23,8 +28,14 @@ export function App() {
   return (
     <div className="app">
       {screen.kind === "top" && (
-        <Top notice={screen.notice} onCreate={() => setScreen({ kind: "create" })} onJoin={() => setScreen({ kind: "join" })} />
+        <Top
+          notice={screen.notice}
+          onCreate={() => setScreen({ kind: "create" })}
+          onJoin={() => setScreen({ kind: "join" })}
+          onHowTo={() => setScreen({ kind: "howto" })}
+        />
       )}
+      {screen.kind === "howto" && <HowTo onBack={() => setScreen({ kind: "top" })} />}
       {screen.kind === "create" && <CreateRoom onDone={enter} onBack={() => setScreen({ kind: "top" })} />}
       {screen.kind === "join" && <JoinRoom onDone={enter} onBack={() => setScreen({ kind: "top" })} />}
       {screen.kind === "room" && <RoomScreen key={screen.session.token} session={screen.session} onExit={toTop} />}
@@ -32,7 +43,7 @@ export function App() {
   );
 }
 
-function Top(props: { notice?: string; onCreate: () => void; onJoin: () => void }) {
+function Top(props: { notice?: string; onCreate: () => void; onJoin: () => void; onHowTo: () => void }) {
   return (
     <main className="top">
       <h1 className="title">
@@ -44,6 +55,54 @@ function Top(props: { notice?: string; onCreate: () => void; onJoin: () => void 
         <button className="primary big" onClick={props.onJoin}>部屋に入る</button>
         <button className="secondary big" onClick={props.onCreate}>部屋を作る</button>
       </div>
+      <button className="link" onClick={props.onHowTo}>遊び方</button>
+    </main>
+  );
+}
+
+function HowTo(props: { onBack: () => void }) {
+  return (
+    <main className="panel howto">
+      <h2>遊び方</h2>
+
+      <h3>どんなゲーム？</h3>
+      <p>
+        司会が出すお題（例:「まるいもので『ち』」）に合う言葉と、その理由を書くゲームです。
+        参加者のうち 1 人は毎回<strong>人狼</strong>になり、AI が考えた回答を出します。
+        みんなは「人狼ではなく、いちばん面白い」と思う回答に投票します。
+      </p>
+
+      <h3>準備</h3>
+      <ol>
+        <li>司会は「部屋を作る」で 4 桁の暗証番号と部屋名を決め、暗証番号をみんなに伝えます。</li>
+        <li>参加者は「部屋に入る」で暗証番号を入れ、名前と興味のあるジャンルを 3 つ選びます。</li>
+        <li>参加者が {LIMITS.minPlayers} 人以上そろったら始められます（最大 {LIMITS.maxPlayers} 人）。</li>
+      </ol>
+
+      <h3>1 ラウンドの流れ</h3>
+      <ol>
+        <li><strong>出題</strong>: 司会が条件と頭文字を入れてお題を出します。</li>
+        <li><strong>回答</strong>: 制限時間内に、お題に合う言葉と理由を書いて提出します。人狼に選ばれた人の画面には AI の回答が入っています。回答は変えられませんが、理由は書き直せます。</li>
+        <li><strong>投票</strong>: 全員の回答が並びます。人狼ではなく、いちばん面白いと思う回答に 1 票入れます。自分の回答と、ほかの人とかぶった回答には投票できません。</li>
+        <li><strong>結果</strong>: 得票と、人狼が誰だったかが発表されます。</li>
+      </ol>
+
+      <h3>得点</h3>
+      <ul>
+        <li>いちばん票を集めた回答（人狼以外）を書いた人: +1 点（同数なら全員）</li>
+        <li>人狼の回答に投票してしまった人: -1 点</li>
+        <li>ほかの人や人狼とかぶった回答: そのラウンドは 0 点</li>
+        <li>人狼: 票が入ると点がもらえます（入り方は部屋の設定によります）</li>
+      </ul>
+      <p>ラウンド数は決まっていません。司会が「ゲーム終了」を押すと最終結果が出ます。</p>
+
+      <h3>チャット</h3>
+      <p>投票中は誰でも匿名で発言できます。司会はいつでも発言できます。</p>
+
+      <h3>全員AIモード</h3>
+      <p>司会がひとりで遊べるモードです。部屋の設定でオンにすると、AI 5 人が参加者になって回答と投票をします。</p>
+
+      <button className="primary" onClick={props.onBack}>トップにもどる</button>
     </main>
   );
 }
